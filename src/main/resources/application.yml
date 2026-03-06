@@ -1,0 +1,94 @@
+## ─────────────────────────────────────────────────────────────────────────────
+## FHIR Patient Management API — Application Configuration
+## Author: Gaurav Aggarwal | github.com/aggaurav1221
+## ─────────────────────────────────────────────────────────────────────────────
+
+spring:
+  application:
+    name: fhir-patient-api
+
+  ## MongoDB Configuration
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/fhirdb}
+      database: fhirdb
+      auto-index-creation: true
+
+  ## Security — SMART on FHIR OAuth2 Resource Server
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          ## Replace with your OAuth2 provider (Keycloak, Azure AD, Auth0)
+          issuer-uri: ${OAUTH2_ISSUER_URI:http://localhost:8180/realms/fhir}
+
+  ## Kafka Configuration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer:   org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 1
+
+## ── Kafka Topics ──────────────────────────────────────────────────────────────
+kafka:
+  topics:
+    patient-events:      fhir.patient.events
+    observation-events:  fhir.observation.events
+    critical-alerts:     fhir.alerts.critical
+
+## ── Server ────────────────────────────────────────────────────────────────────
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+## ── Actuator (Health, Metrics, Prometheus) ────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true   # Kubernetes liveness/readiness probes
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  health:
+    mongo:
+      enabled: true
+
+## ── Logging ────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    com.gaurav.fhir:       INFO
+    ca.uhn.fhir:           WARN
+    org.springframework:   WARN
+    org.springframework.kafka: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level [traceId=%X{traceId}] %logger{36} - %msg%n"
+
+## ── Springdoc OpenAPI ─────────────────────────────────────────────────────────
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+  info:
+    title: FHIR Patient Management API
+    description: >
+      Production-grade FHIR R4 REST API for patient data management.
+      Supports HL7v2→FHIR conversion, SMART on FHIR OAuth2, Kafka event streaming.
+    version: 1.0.0
+    contact:
+      name: Gaurav Aggarwal
+      url: https://github.com/aggaurav1221

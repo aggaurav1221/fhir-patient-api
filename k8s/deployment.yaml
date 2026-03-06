@@ -1,0 +1,219 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Kubernetes Manifests — FHIR Patient Management API
+# Includes: Deployment, Service, HPA, ConfigMap, Secret
+# Author: Gaurav Aggarwal | github.com/aggaurav1221
+# ─────────────────────────────────────────────────────────────────────────────
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fhir-system
+  labels:
+    app.kubernetes.io/name: fhir-patient-api
+
+---
+# ── ConfigMap — Non-sensitive configuration ───────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fhir-api-config
+  namespace: fhir-system
+data:
+  KAFKA_BOOTSTRAP_SERVERS: "kafka-service:9092"
+  OAUTH2_ISSUER_URI:       "https://auth.yourcompany.com/realms/fhir"
+  JAVA_OPTS:               "-Xms256m -Xmx512m -XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+
+---
+# ── Secret — Sensitive configuration (base64 encoded in real deployments) ────
+# In production: use HashiCorp Vault, AWS Secrets Manager, or Sealed Secrets
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fhir-api-secrets
+  namespace: fhir-system
+type: Opaque
+stringData:
+  MONGODB_URI: "mongodb://mongo-service:27017/fhirdb"
+  # Never commit real secrets — inject via CI/CD pipeline
+
+---
+# ── Deployment ────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fhir-patient-api
+  namespace: fhir-system
+  labels:
+    app: fhir-patient-api
+    version: "1.0.0"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: fhir-patient-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge:        1   # One extra pod during update
+      maxUnavailable:  0   # Zero downtime deployment
+  template:
+    metadata:
+      labels:
+        app: fhir-patient-api
+        version: "1.0.0"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port:   "8080"
+        prometheus.io/path:   "/actuator/prometheus"
+    spec:
+      serviceAccountName: fhir-api-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser:    1000
+        fsGroup:      1000
+      containers:
+        - name: fhir-patient-api
+          image: ghcr.io/aggaurav1221/fhir-patient-api:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: fhir-api-config
+            - secretRef:
+                name: fhir-api-secrets
+          # Liveness probe — restart pod if app is stuck
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds:       15
+            timeoutSeconds:      5
+            failureThreshold:    3
+          # Readiness probe — only route traffic when app is fully ready
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds:       10
+            timeoutSeconds:      5
+            failureThreshold:    3
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu:    "250m"
+            limits:
+              memory: "512Mi"
+              cpu:    "1000m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem:   true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values: [fhir-patient-api]
+                topologyKey: kubernetes.io/hostname
+
+---
+# ── Service ───────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: fhir-patient-api-svc
+  namespace: fhir-system
+  labels:
+    app: fhir-patient-api
+spec:
+  selector:
+    app: fhir-patient-api
+  ports:
+    - name: http
+      protocol: TCP
+      port:       80
+      targetPort: 8080
+  type: ClusterIP
+
+---
+# ── Horizontal Pod Autoscaler ─────────────────────────────────────────────────
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fhir-patient-api-hpa
+  namespace: fhir-system
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind:       Deployment
+    name:       fhir-patient-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type:               Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type:               Utilization
+          averageUtilization: 80
+
+---
+# ── ServiceAccount ────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fhir-api-sa
+  namespace: fhir-system
+
+---
+# ── Ingress ───────────────────────────────────────────────────────────────────
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fhir-patient-api-ingress
+  namespace: fhir-system
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target:      /
+    nginx.ingress.kubernetes.io/ssl-redirect:        "true"
+    nginx.ingress.kubernetes.io/rate-limit:          "100"
+    nginx.ingress.kubernetes.io/rate-limit-window:   "1m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - fhir-api.yourcompany.com
+      secretName: fhir-api-tls
+  rules:
+    - host: fhir-api.yourcompany.com
+      http:
+        paths:
+          - path:     /fhir/r4
+            pathType: Prefix
+            backend:
+              service:
+                name: fhir-patient-api-svc
+                port:
+                  number: 80

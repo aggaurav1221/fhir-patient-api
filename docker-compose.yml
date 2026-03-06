@@ -1,0 +1,150 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FHIR Patient Management API — Local Development Stack
+# Author: Gaurav Aggarwal | github.com/aggaurav1221
+#
+# Services:
+#   - fhir-api       : Spring Boot FHIR R4 API (port 8080)
+#   - mongodb        : Patient FHIR resource store (port 27017)
+#   - kafka          : FHIR event streaming (port 9092)
+#   - zookeeper      : Kafka coordinator (port 2181)
+#   - keycloak       : SMART on FHIR OAuth2 provider (port 8180)
+#   - mongo-express  : MongoDB web UI (port 8081)
+#   - kafka-ui       : Kafka topics web UI (port 8082)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── FHIR Patient API ──────────────────────────────────────────────────────
+  fhir-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: fhir-patient-api
+    ports:
+      - "8080:8080"
+    environment:
+      MONGODB_URI:         mongodb://mongo:27017/fhirdb
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OAUTH2_ISSUER_URI:   http://keycloak:8080/realms/fhir
+      JAVA_OPTS:           "-Xms256m -Xmx512m -XX:+UseG1GC"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - fhir-network
+    restart: unless-stopped
+
+  # ── MongoDB ────────────────────────────────────────────────────────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: fhir-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: fhirdb
+    volumes:
+      - mongodb-data:/data/db
+      - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fhir-network
+
+  # ── MongoDB Web UI ─────────────────────────────────────────────────────────
+  mongo-express:
+    image: mongo-express:1.0
+    container_name: fhir-mongo-express
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_SERVER: mongodb
+      ME_CONFIG_MONGODB_PORT:   27017
+      ME_CONFIG_BASICAUTH:      false
+    depends_on:
+      - mongodb
+    networks:
+      - fhir-network
+
+  # ── Zookeeper (Kafka dependency) ───────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: fhir-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME:   2000
+    networks:
+      - fhir-network
+
+  # ── Apache Kafka ───────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: fhir-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID:                        1
+      KAFKA_ZOOKEEPER_CONNECT:                zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP:   PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS:             PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME:       PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE:        true
+      KAFKA_LOG_RETENTION_HOURS:              168
+    depends_on:
+      - zookeeper
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - fhir-network
+
+  # ── Kafka UI ───────────────────────────────────────────────────────────────
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: fhir-kafka-ui
+    ports:
+      - "8082:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME:            fhir-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      - kafka
+    networks:
+      - fhir-network
+
+  # ── Keycloak (SMART on FHIR OAuth2 Provider) ──────────────────────────────
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: fhir-keycloak
+    command: start-dev --import-realm
+    ports:
+      - "8180:8080"
+    environment:
+      KEYCLOAK_ADMIN:          admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    volumes:
+      - ./docker/keycloak-fhir-realm.json:/opt/keycloak/data/import/fhir-realm.json:ro
+    networks:
+      - fhir-network
+
+volumes:
+  mongodb-data:
+
+networks:
+  fhir-network:
+    driver: bridge
