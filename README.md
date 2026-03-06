@@ -63,8 +63,8 @@ Healthcare systems globally are moving to **HL7 FHIR R4** as the standard for pa
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                        API Gateway / Ingress                      │
-│                   (Spring Cloud Gateway / OpenShift Route)        │
+│                        API Gateway / Ingress                     │
+│                   (Spring Cloud Gateway / OpenShift Route)       │
 └───────────────────────────┬──────────────────────────────────────┘
                             │ HTTPS + JWT (SMART on FHIR)
                             ▼
