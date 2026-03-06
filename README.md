@@ -47,17 +47,15 @@
 
 ## 🌐 Overview
 
-This project demonstrates a **production-grade FHIR R4 Patient Management API** — the kind of system I built at **Deloitte for Fresenius Medical Care (USA)**, one of the world's largest kidney care providers.
+This project demonstrates a **production-grade FHIR R4 Patient Management API** the kind of system I built for Healthcare client, one of the world's largest kidney care providers.
 
 Healthcare systems globally are moving to **HL7 FHIR R4** as the standard for patient data exchange. This project shows how to:
 
 - Build **FHIR-compliant REST APIs** using HAPI FHIR and Spring Boot
 - Convert **legacy HL7 v2 messages** to modern FHIR resources
 - Stream **real-time clinical events** via Apache Kafka (with critical observation alerting)
-- Secure APIs with **SMART on FHIR** — the OAuth2 profile for healthcare
+- Secure APIs with **SMART on FHIR** the OAuth2 profile for healthcare
 - Deploy to **Kubernetes/OpenShift** with zero-downtime rolling updates
-
-> **ABDM Context:** India's Ayushman Bharat Digital Mission mandates FHIR-based health records. This architecture directly applies to the ABDM ecosystem.
 
 ---
 
@@ -71,17 +69,17 @@ Healthcare systems globally are moving to **HL7 FHIR R4** as the standard for pa
                             │ HTTPS + JWT (SMART on FHIR)
                             ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│                   FHIR Patient Management API                     │
+│                   FHIR Patient Management API                    │
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────────────┐ │
 │  │  Patient    │  │ Observation  │  │  HL7v2 Ingestion         │ │
 │  │  Controller │  │ Controller   │  │  ($convert-hl7v2)        │ │
 │  └──────┬──────┘  └──────┬───────┘  └──────────┬───────────────┘ │
-│         │                │                      │                 │
+│         │                │                      │                │
 │  ┌──────▼──────────────────────────────────────▼───────────────┐ │
-│  │              Service Layer                                   │ │
+│  │              Service Layer                                  │ │
 │  │  PatientService │ ObservationService │ Hl7v2ToFhirConverter │ │
 │  └──────┬──────────────────────────────────────────────────────┘ │
-│         │                                                         │
+│         │                                                        │
 │  ┌──────▼──────────┐          ┌──────────────────────────────┐   │
 │  │  HAPI FHIR R4   │          │     FhirEventPublisher       │   │
 │  │  Validator      │          │  (Kafka Producer — Async)    │   │
@@ -89,10 +87,10 @@ Healthcare systems globally are moving to **HL7 FHIR R4** as the standard for pa
 └───────────────┬──────────────────────────────┬───────────────────┘
                 │                              │
      ┌──────────▼─────────┐         ┌──────────▼──────────────────┐
-     │      MongoDB        │         │        Apache Kafka          │
-     │  patients collection│         │  fhir.patient.events        │
-     │  observations coll  │         │  fhir.observation.events    │
-     │  (Compound indexes) │         │  fhir.alerts.critical       │
+     │      MongoDB        │        │        Apache Kafka         │
+     │  patients collection│        │  fhir.patient.events        │
+     │  observations coll  │        │  fhir.observation.events    │
+     │  (Compound indexes) │        │  fhir.alerts.critical       │
      └────────────────────┘         └─────────────────────────────┘
 ```
 
@@ -112,7 +110,7 @@ Client → API Gateway → JWT Validation (Spring Security)
 - ✅ Full CRUD for **Patient**, **Observation**, **Encounter** FHIR resources
 - ✅ **FHIR Bundle** responses for search operations
 - ✅ FHIR search parameters: `name`, `family`, `gender`, `birthdate`, `identifier`, `active`
-- ✅ FHIR-compliant error responses (`OperationOutcome`)
+- ✅ FHIR compliant error responses (`OperationOutcome`)
 - ✅ `application/fhir+json` content-type support
 - ✅ ETag-based versioning (`W/"version"` headers)
 - ✅ HAPI FHIR validation against FHIR R4 core specification
